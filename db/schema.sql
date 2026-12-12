@@ -9,7 +9,9 @@ drop table if exists audit_log, enrollments, coverages, members, providers, plan
 create table tenants (
   id          text primary key,              -- e.g. 'acme-health'
   name        text not null,
-  brand_color text not null default '#2563eb' -- white-labeling: each tenant has its own look
+  brand_color text not null default '#2563eb', -- white-labeling: each tenant has its own look
+  sms_number  text unique,                       -- each tenant texts members from its own number
+  timezone    text not null default 'America/Denver'
 );
 
 create table plans (
@@ -36,7 +38,9 @@ create table members (
   first_name  text not null,
   last_name   text not null,
   dob         date not null,
-  created_at  timestamptz not null default now()
+  phone       text,                            -- E.164, e.g. +13035551234. Used by the SMS channel.
+  created_at  timestamptz not null default now(),
+  unique (tenant_id, phone)
 );
 
 create table enrollments (

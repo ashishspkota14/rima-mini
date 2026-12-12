@@ -16,6 +16,7 @@ members from **their own plan**, plus a **durable enrollment workflow**, on Rima
 | Tracing | `trace` array returned with every answer |
 | Purpose-of-use audit, break-glass | `audit_log` table, `/t/admin/members/:id` |
 | White-labeling | `tenants.brand_color` drives the web app color |
+| Channel adapters (SMS) | `apps/api/src/channels/sms.ts`, simulator at `/sms` |
 | Idempotency | `coverages` primary key + `on conflict do nothing`, workflowId = business key |
 
 ---
@@ -89,9 +90,15 @@ Run `npm run db:reset` only when `db/` changed (it wipes all data).
 5. **Swap the brain:** put an `ANTHROPIC_API_KEY` in `.env` and run `npm run evals` again. Same tools, same grounding check, same evals, now with Claude choosing the tools.
 6. Add one new eval case to `cases.json` (for example, a Blue River member). Make it pass.
 
+### SMS channel (built)
+1. Enroll a member and fill in **Mobile phone**, e.g. `+13035551234`. Finish the enrollment (HR button).
+2. Open **Text the agent**. Send from that same number. The reply comes from the same agent as the web page.
+3. Change **From** to a number nobody has: "could not find your account". Switch company to Blue River and text again: the Acme member is not found there.
+4. Read `channels/sms.ts`: it only maps the message in and the answer out. The agent did not change.
+
 ### Day 5: Next.js and an extension
 1. Switch tenant in the top right. The brand color changes (white-labeling from the database).
-2. **Extension (good interview story): add an SMS channel adapter.** Add `POST /channels/sms` to the API that accepts a Twilio-style body (`From`, `Body`), looks up the member by phone, calls `askAgent()`, and returns the text. The agent does not change at all; only the adapter is new. That is what "channel adapters" means.
+2. **Extension idea: add a Slack channel adapter** next to `channels/sms.ts`. Same three steps: map the message in, call `askAgent()`, format the answer out.
 
 ---
 

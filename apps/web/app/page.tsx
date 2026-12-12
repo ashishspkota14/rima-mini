@@ -9,7 +9,7 @@ export default function EnrollPage() {
   const [tenant] = useTenant();
   const router = useRouter();
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [form, setForm] = useState({ firstName: '', lastName: '', dob: '1990-01-01', planId: '' });
+  const [form, setForm] = useState({ firstName: '', lastName: '', dob: '1990-01-01', planId: '', phone: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -36,6 +36,8 @@ export default function EnrollPage() {
         <label>First name</label><input value={form.firstName} onChange={set('firstName')} required />
         <label>Last name</label><input value={form.lastName} onChange={set('lastName')} required />
         <label>Date of birth</label><input type="date" value={form.dob} onChange={set('dob')} required />
+        <label>Mobile phone (optional, lets the member text the agent)</label>
+        <input value={form.phone} onChange={set('phone')} placeholder="+13035551234" />
         <label>Plan</label>
         <select value={form.planId} onChange={set('planId')}>
           {plans.map((p) => <option key={p.id} value={p.id}>{p.name} (deductible ${p.benefits.deductible})</option>)}

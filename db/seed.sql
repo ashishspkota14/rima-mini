@@ -1,9 +1,9 @@
 -- Seed two tenants so you can SEE tenant isolation work.
 -- RLS needs app.tenant_id set before inserting, so we set it per block.
 
-insert into tenants (id, name, brand_color) values
-  ('acme-health', 'Acme Health Benefits', '#2563eb'),
-  ('blue-river',  'Blue River Employers', '#059669');
+insert into tenants (id, name, brand_color, sms_number) values
+  ('acme-health', 'Acme Health Benefits', '#2563eb', '+13035550100'),
+  ('blue-river',  'Blue River Employers', '#059669', '+13035550200');
 
 select set_config('app.tenant_id', 'acme-health', false);
 

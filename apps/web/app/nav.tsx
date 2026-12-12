@@ -21,6 +21,7 @@ export default function Nav() {
       <Link href="/">Enroll</Link>
       <Link href="/enrollments">Enrollments</Link>
       <Link href="/ask">Ask the agent</Link>
+      <Link href="/sms">Text the agent</Link>
       <Link href="/audit">Audit log</Link>
       <select value={tenant} onChange={(e) => { setTenant(e.target.value); location.reload(); }}>
         {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}

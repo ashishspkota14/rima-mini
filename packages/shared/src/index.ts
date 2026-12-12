@@ -10,6 +10,8 @@ export const EnrollmentRequest = z.object({
   lastName: z.string().min(1),
   dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dob must be YYYY-MM-DD'),
   planId: z.string().min(1),
+  /** Optional mobile number in E.164 format so the member can text the agent. */
+  phone: z.string().regex(/^\+[1-9]\d{7,14}$/, 'phone must look like +13035551234').optional().or(z.literal('')),
 });
 export type EnrollmentRequest = z.infer<typeof EnrollmentRequest>;
 

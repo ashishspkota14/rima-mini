@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { audit, EnrollmentRequest, getPool, TASK_QUEUE, withTenant } from '@rima/shared';
 import { getTemporal } from './temporal.js';
 import { askAgent } from './agent/harness.js';
+import { sms } from './channels/sms.js';
 
 type Env = { Variables: { tenantId: string } };
 export const app = new Hono<Env>();
@@ -16,6 +17,9 @@ app.use('*', logger());
 app.use('*', cors());
 
 app.get('/health', (c) => c.json({ ok: true }));
+
+// Channel adapters live outside /t/*: the tenant comes from the channel itself (the number texted), not a header.
+app.route('/channels/sms', sms);
 
 // ---------- Tenant middleware ----------
 // Every /t/* route needs X-Tenant-Id. In production this comes from the logged-in user's
@@ -30,7 +34,7 @@ app.use('/t/*', async (c, next) => {
 });
 
 app.get('/tenants', async (c) => {
-  const r = await getPool().query('select id, name, brand_color from tenants order by id');
+  const r = await getPool().query('select id, name, brand_color, sms_number from tenants order by id');
   return c.json(r.rows);
 });
 
@@ -46,8 +50,8 @@ app.post('/t/enrollments', zValidator('json', EnrollmentRequest), async (c) => {
 
   const { memberId, enrollmentId } = await withTenant(tenantId, async (db) => {
     const m = await db.query(
-      'insert into members (tenant_id, first_name, last_name, dob) values ($1,$2,$3,$4) returning id',
-      [tenantId, body.firstName, body.lastName, body.dob],
+      'insert into members (tenant_id, first_name, last_name, dob, phone) values ($1,$2,$3,$4,$5) returning id',
+      [tenantId, body.firstName, body.lastName, body.dob, body.phone || null],
     );
     const e = await db.query(
       'insert into enrollments (tenant_id, member_id, plan_id) values ($1,$2,$3) returning id',
