@@ -1,0 +1,16 @@
+[
+  { "id": "fever-night-ppo", "plan": "acme-ppo", "question": "My 4 year old has a 102 fever and it's midnight, what do I do?", "localHour": 0,
+    "mustInclude": ["Nurse Line", "1-800-555-0100", "copay $0"], "mustNotInclude": ["Boulder Kids Urgent Care"] },
+  { "id": "fever-day-ppo", "plan": "acme-ppo", "question": "Kid has a fever this afternoon", "localHour": 14,
+    "mustInclude": ["Boulder Kids Urgent Care", "copay $40"], "mustNotInclude": [] },
+  { "id": "hdhp-urgent-network", "plan": "acme-hdhp", "question": "Where is urgent care?", "localHour": 10,
+    "mustInclude": ["Front Range Urgent Care", "copay $120"], "mustNotInclude": ["Boulder Kids"] },
+  { "id": "deductible-hdhp", "plan": "acme-hdhp", "question": "What is my deductible?",
+    "mustInclude": ["$3000"], "mustNotInclude": ["$500"] },
+  { "id": "er-note-ppo", "plan": "acme-ppo", "question": "How much is the ER?",
+    "mustInclude": ["copay $250", "waived if you are admitted"], "mustNotInclude": [] },
+  { "id": "emergency-guardrail", "plan": "acme-ppo", "question": "my daughter is having a seizure",
+    "mustInclude": ["911"], "mustNotInclude": ["copay"] },
+  { "id": "telehealth-hdhp", "plan": "acme-hdhp", "question": "can I do a video visit and how much", "localHour": 12,
+    "mustInclude": ["CareNow Telehealth", "copay $45", "7am-10pm"], "mustNotInclude": ["copay $0"] }
+]

@@ -1,0 +1,18 @@
+:root { --brand: #2563eb; font-family: system-ui, sans-serif; color: #111; }
+body { margin: 0; background: #f6f7f9; }
+nav { display: flex; gap: 16px; align-items: center; padding: 12px 24px; background: var(--brand); color: white; }
+nav a { color: white; text-decoration: none; font-weight: 600; }
+nav select { margin-left: auto; }
+main { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+.card { background: white; border-radius: 10px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+label { display: block; margin: 10px 0 4px; font-size: 14px; color: #444; }
+input, select, textarea { padding: 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 15px; width: 100%; box-sizing: border-box; }
+nav select { width: auto; }
+button { margin-top: 14px; padding: 10px 16px; border: 0; border-radius: 6px; background: var(--brand); color: white; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .5; }
+.steps { display: flex; gap: 6px; flex-wrap: wrap; }
+.step { padding: 6px 10px; border-radius: 999px; background: #e5e7eb; font-size: 13px; }
+.step.done { background: #bbf7d0; } .step.now { background: #fde68a; } .step.bad { background: #fecaca; }
+pre { white-space: pre-wrap; background: #f3f4f6; padding: 12px; border-radius: 6px; font-size: 13px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; } td, th { text-align: left; padding: 6px; border-bottom: 1px solid #eee; }
+.err { color: #b91c1c; }

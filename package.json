@@ -1,0 +1,17 @@
+{
+  "name": "rima-mini",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "db:reset": "docker compose exec -T postgres psql -U rima -d rima -v ON_ERROR_STOP=1 < db/schema.sql && docker compose exec -T postgres psql -U rima -d rima -v ON_ERROR_STOP=1 < db/seed.sql",
+    "dev:api": "npm run dev -w @rima/api",
+    "dev:worker": "npm run dev -w @rima/worker",
+    "dev:web": "npm run dev -w @rima/web",
+    "test": "npm test -w @rima/api -w @rima/worker",
+    "evals": "npm run evals -w @rima/api",
+    "typecheck": "tsc -p apps/api && tsc -p apps/worker && tsc -p packages/shared"
+  }
+}
