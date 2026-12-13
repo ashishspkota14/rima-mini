@@ -18,7 +18,7 @@ export default function EnrollmentsPage() {
           <tr key={r.id}>
             <td>{r.first_name} {r.last_name}</td><td>{r.plan_id}</td><td>{r.status}</td>
             <td>{new Date(r.updated_at).toLocaleString()}</td>
-            <td><Link href={`/enrollments/${r.id}`}>Open</Link> · <Link href={`/ask?member=${r.member_id}`}>Ask</Link></td>
+            <td><Link href={`/enrollments/${r.id}`}>Open</Link> · <Link href={`/members/${r.member_id}`}>Family</Link> · <Link href={`/ask?member=${r.member_id}`}>Ask</Link></td>
           </tr>))}
         </tbody>
       </table>

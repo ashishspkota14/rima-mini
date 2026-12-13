@@ -2,7 +2,7 @@ import { getPool, withTenant } from '@rima/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { askAgent, checkGrounding } from '../src/agent/harness.js';
 import { app } from '../src/app.js';
-import { memberWithCoverage } from './helpers.js';
+import { addClaim, addDependent, memberWithCoverage } from './helpers.js';
 
 let ppoMember: string;
 let hdhpMember: string;
@@ -19,12 +19,13 @@ describe('agent harness (rules brain)', () => {
     expect(r.answer).toContain('Acme 24/7 Nurse Line');
     expect(r.answer).toContain('copay $0');               // PPO telehealth is free
     expect(r.answer).not.toContain('Boulder Kids Urgent Care'); // closed at 11pm
-    expect(r.trace.map((t) => t.step)).toEqual(['tool:get_member_plan', 'tool:find_providers', 'grounding_check']);
+    expect(r.trace.map((t) => t.step)).toEqual(['tool:get_member_plan', 'tool:get_family', 'tool:get_accumulators', 'tool:find_providers', 'tool:estimate_costs', 'grounding_check']);
   });
 
-  it('gives a different copay for a different plan (grounding, not memorized)', async () => {
+  it('gives a different cost for a different plan (grounding, not memorized)', async () => {
     const r = await askAgent({ tenantId: 'acme-health', memberId: hdhpMember }, 'How much is a video visit?', { forceRules: true });
-    expect(r.answer).toContain('copay $45');
+    expect(r.answer).toContain('you pay about $79');   // HDHP, deductible not met: full allowed price
+    expect(r.answer).toContain('copay $45 after deductible');
   });
 
   it('emergency guardrail short-circuits before any tool call', async () => {
@@ -44,6 +45,51 @@ describe('agent harness (rules brain)', () => {
       c.query(`select purpose, action from audit_log where member_id = $1 and actor = 'agent'`, [ppoMember]));
     expect(rows.rows.length).toBeGreaterThan(0);
     expect(rows.rows.every((r) => r.purpose === 'member_support')).toBe(true);
+  });
+});
+
+describe('dependents and accumulators', () => {
+  it('answers the fever question for the right child with the family deductible', async () => {
+    const parent = await memberWithCoverage('acme-health', 'acme-hdhp');
+    const leo = await addDependent('acme-health', parent, 'Leo', '2020-03-01');
+    await addClaim('acme-health', parent, 1500);
+    await addClaim('acme-health', leo, 400);
+    const r = await askAgent({ tenantId: 'acme-health', memberId: parent }, 'My son has a fever', { localHour: 14, forceRules: true });
+    expect(r.grounded).toBe(true);
+    expect(r.answer).toContain('Leo is covered as a dependent on Acme HDHP Saver');
+    expect(r.answer).toContain('Your family has met $1900 of the $6000 family deductible, and Leo has met $400 of $3000');
+    expect(r.answer).toContain('you pay about $180');
+  });
+
+  it('asks which child when there are two and no name', async () => {
+    const parent = await memberWithCoverage('acme-health', 'acme-ppo');
+    await addDependent('acme-health', parent, 'Maya', '2016-06-01');
+    await addDependent('acme-health', parent, 'Leo', '2020-03-01');
+    const r = await askAgent({ tenantId: 'acme-health', memberId: parent }, 'my kid has a fever', { forceRules: true });
+    expect(r.answer).toMatch(/Maya and Leo\. Who is sick\?/);
+    expect(r.trace.some((t) => t.step === 'tool:find_providers')).toBe(false); // no guessing
+  });
+
+  it('uses the name when given', async () => {
+    const parent = await memberWithCoverage('acme-health', 'acme-ppo');
+    await addDependent('acme-health', parent, 'Maya', '2016-06-01');
+    await addDependent('acme-health', parent, 'Leo', '2020-03-01');
+    const r = await askAgent({ tenantId: 'acme-health', memberId: parent }, 'Maya has a fever', { forceRules: true });
+    expect(r.answer).toContain('Maya is covered as a dependent');
+  });
+
+  it('says a 26+ child is no longer covered', async () => {
+    const parent = await memberWithCoverage('acme-health', 'acme-ppo');
+    await addDependent('acme-health', parent, 'Sam', '1998-01-01');
+    const r = await askAgent({ tenantId: 'acme-health', memberId: parent }, 'my daughter has a fever', { forceRules: true });
+    expect(r.answer).toMatch(/Sam is \d+, so Sam is no longer covered/);
+  });
+
+  it('flags a fake $5 copay even though 5 appears in phone numbers (grounding fix)', async () => {
+    const r = await askAgent({ tenantId: 'acme-health', memberId: ppoMember }, 'fever', { forceRules: true });
+    const toolLike = [{ phone: '1-800-555-0100', copays: { nurse_line: 0 } }];
+    expect(r.grounded).toBe(true);
+    expect(checkGrounding('Nurse line copay $5', toolLike)).toEqual(['$5']);
   });
 });
 

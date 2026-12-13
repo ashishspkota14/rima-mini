@@ -31,7 +31,11 @@ export type EnrollmentStatus =
   | 'active' | 'rejected' | 'expired';
 
 export interface Benefits {
-  deductible: number;
+  deductible: number;              // individual deductible
+  family_deductible: number;       // the whole family together
+  /** true (HDHP): you pay the full allowed price until the deductible is met, then the copay */
+  copays_after_deductible: boolean;
+  allowed: Record<string, number>; // typical negotiated price per service
   copays: Record<string, number>;
   notes: Record<string, string>;
 }

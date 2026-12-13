@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { audit, EnrollmentRequest, getPool, TASK_QUEUE, withTenant } from '@rima/shared';
 import { getTemporal } from './temporal.js';
 import { askAgent } from './agent/harness.js';
+import { estimateCosts, getAccumulators, getFamily, getMemberPlan } from './agent/tools.js';
 import { sms } from './channels/sms.js';
 
 type Env = { Variables: { tenantId: string } };
@@ -122,6 +123,73 @@ app.post(
     return c.json(result);
   },
 );
+
+// ---------- Member app: family, deductible progress, cost estimates ----------
+// These call the SAME tool functions the agent uses (actor 'app'), so the app and the agent
+// always show the same numbers.
+const CARE_KINDS = ['nurse_line', 'telehealth', 'urgent_care', 'er', 'primary_care'];
+
+app.get('/t/members/:id/summary', async (c) => {
+  const ctx = { tenantId: c.get('tenantId'), memberId: c.req.param('id'), actor: 'app' as const };
+  const [plan, family] = await Promise.all([getMemberPlan(ctx), getFamily(ctx)]);
+  if (!plan || !family) return c.json({ error: 'No active coverage for this member' }, 404);
+  const people = [family.subscriber, ...family.dependents];
+  const rows = await Promise.all(people.map(async (p) => ({
+    person: p,
+    accumulators: p.covered ? await getAccumulators(ctx, { patientId: p.id }) : null,
+    estimates: p.covered ? await estimateCosts(ctx, { patientId: p.id, kinds: CARE_KINDS }) : [],
+  })));
+  return c.json({ plan, family, people: rows });
+});
+
+const DependentInput = z.object({
+  firstName: z.string().min(1),
+  lastName: z.string().min(1),
+  dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  relationship: z.enum(['spouse', 'child']),
+});
+
+app.post('/t/members/:id/dependents', zValidator('json', DependentInput), async (c) => {
+  const tenantId = c.get('tenantId');
+  const subscriberId = c.req.param('id');
+  const d = c.req.valid('json');
+  const created = await withTenant(tenantId, async (db) => {
+    const sub = await db.query('select id from members where id = $1 and subscriber_id is null', [subscriberId]);
+    if (sub.rowCount === 0) return null;
+    const r = await db.query(
+      `insert into members (tenant_id, first_name, last_name, dob, relationship, subscriber_id)
+       values ($1,$2,$3,$4,$5,$6) returning id`,
+      [tenantId, d.firstName, d.lastName, d.dob, d.relationship, subscriberId],
+    );
+    await audit(db, { tenantId, actor: 'app', memberId: r.rows[0].id, purpose: 'enrollment', action: 'add_dependent', detail: { relationship: d.relationship } });
+    return r.rows[0].id as string;
+  });
+  return created ? c.json({ id: created }, 201) : c.json({ error: 'Subscriber not found' }, 404);
+});
+
+const ClaimInput = z.object({
+  patientId: z.string().uuid(),
+  service: z.enum(['nurse_line', 'telehealth', 'urgent_care', 'er', 'primary_care']),
+  deductibleApplied: z.number().int().min(0).max(100000),
+});
+
+// In real life claims arrive from the payer (EDI 837/835 files). Here you add them by hand to move the deductible.
+app.post('/t/members/:id/claims', zValidator('json', ClaimInput), async (c) => {
+  const tenantId = c.get('tenantId');
+  const subscriberId = c.req.param('id');
+  const claim = c.req.valid('json');
+  const ok = await withTenant(tenantId, async (db) => {
+    const fam = await db.query('select 1 from members where id = $1 and (id = $2 or subscriber_id = $2)', [claim.patientId, subscriberId]);
+    if (fam.rowCount === 0) return false; // only this member's own family
+    await db.query(
+      'insert into claims (tenant_id, member_id, service, deductible_applied) values ($1,$2,$3,$4)',
+      [tenantId, claim.patientId, claim.service, claim.deductibleApplied],
+    );
+    await audit(db, { tenantId, actor: 'app', memberId: claim.patientId, purpose: 'claims', action: 'add_claim', detail: claim });
+    return true;
+  });
+  return ok ? c.json({ ok: true }, 201) : c.json({ error: 'Person is not in this family' }, 404);
+});
 
 // ---------- Admin: audit log + break-glass ----------
 app.get('/t/admin/audit', async (c) => {

@@ -6,7 +6,11 @@
 //   - Rule-based planner (default): keyword routing. Same tools, same tracing, same grounding check.
 // The harness, tools, guardrails and evals do not change when you swap the brain. That is the point.
 import Anthropic from '@anthropic-ai/sdk';
-import { findProviders, getMemberPlan, toolSchemas, type MemberPlan, type Provider, type ToolContext } from './tools.js';
+import type { Estimate } from '../benefits.js';
+import {
+  estimateCosts, findProviders, getAccumulators, getFamily, getMemberPlan, toolSchemas,
+  type Family, type MemberPlan, type Person, type Provider, type ToolContext,
+} from './tools.js';
 
 export interface TraceStep {
   step: string;
@@ -25,6 +29,8 @@ export interface AgentAnswer {
 }
 
 const EMERGENCY = /(not breathing|can'?t breathe|trouble breathing|unresponsive|seizure|chest pain|blue lips|stroke)/i;
+const CHILD_WORDS = /\b(son|daughter|kid|kids|child|baby|boy|girl|toddler|teen|teenager)\b/i;
+const SPOUSE_WORDS = /\b(wife|husband|spouse|partner)\b/i;
 
 const KIND_TO_COPAY: Record<string, string> = {
   nurse_line: 'nurse_line', telehealth: 'telehealth', urgent_care: 'urgent_care', er: 'er', pediatrics: 'primary_care',
@@ -46,14 +52,32 @@ async function traced<T>(trace: TraceStep[], step: string, input: unknown, fn: (
   }
 }
 
-/** Grounding check: numbers that matter (money, phone numbers) must come from tool output. */
+/** Every number that appears as a VALUE in the tool output (not digits buried inside phone numbers). */
+function numericValues(x: unknown, out = new Set<number>()): Set<number> {
+  if (typeof x === 'number') out.add(x);
+  else if (typeof x === 'string' && /^\d+(\.\d+)?$/.test(x)) out.add(Number(x));
+  else if (Array.isArray(x)) x.forEach((v) => numericValues(v, out));
+  else if (x && typeof x === 'object') Object.values(x).forEach((v) => numericValues(v, out));
+  return out;
+}
+
+/**
+ * Grounding check.
+ * Money: each $ amount must equal a number VALUE returned by a tool. (The first version matched
+ * text, so a fake "$5" passed because "5" appears in phone numbers. Fixed.)
+ * Phone numbers: must appear in tool output as text.
+ */
 export function checkGrounding(answer: string, toolOutputs: unknown[]): string[] {
+  const values = numericValues(toolOutputs);
   const evidence = JSON.stringify(toolOutputs);
-  const facts = [
-    ...(answer.match(/\$\d[\d,]*/g) ?? []).map((m) => ({ shown: m, raw: m.slice(1).replace(/,/g, '') })),
-    ...(answer.match(/\d{1}-\d{3}-\d{3}-\d{4}|\d{3}-\d{3}-\d{4}/g) ?? []).map((m) => ({ shown: m, raw: m })),
-  ];
-  return facts.filter((f) => !evidence.includes(f.raw)).map((f) => f.shown);
+  const bad: string[] = [];
+  for (const m of answer.match(/\$\d[\d,]*(\.\d+)?/g) ?? []) {
+    if (!values.has(Number(m.slice(1).replace(/,/g, '')))) bad.push(m);
+  }
+  for (const m of answer.match(/\d-\d{3}-\d{3}-\d{4}|\b\d{3}-\d{3}-\d{4}\b/g) ?? []) {
+    if (!evidence.includes(m)) bad.push(m);
+  }
+  return bad;
 }
 
 export async function askAgent(
@@ -105,39 +129,118 @@ function pickKinds(q: string): { kinds: string[]; planOnly: boolean } {
   return { kinds: ['nurse_line', 'telehealth', 'urgent_care'], planOnly: false };
 }
 
+type Patient =
+  | { type: 'self'; person: Person }
+  | { type: 'dependent'; person: Person }
+  | { type: 'ambiguous'; candidates: Person[] }
+  | { type: 'no_match'; asked: 'child' | 'spouse' };
+
+/** Who is the question about? A name wins; then "son/daughter/kid" or "wife/husband". */
+export function resolvePatient(q: string, family: Family): Patient {
+  const named = family.dependents.filter((d) => new RegExp(`\\b${d.firstName.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(q));
+  if (named.length === 1) return { type: 'dependent', person: named[0] };
+  if (SPOUSE_WORDS.test(q)) {
+    const sp = family.dependents.filter((d) => d.relationship === 'spouse');
+    return sp.length === 1 ? { type: 'dependent', person: sp[0] } : { type: 'no_match', asked: 'spouse' };
+  }
+  if (CHILD_WORDS.test(q)) {
+    const kids = family.dependents.filter((d) => d.relationship === 'child');
+    if (kids.length === 1) return { type: 'dependent', person: kids[0] };
+    if (kids.length > 1) return { type: 'ambiguous', candidates: kids };
+    return { type: 'no_match', asked: 'child' };
+  }
+  return { type: 'self', person: family.subscriber };
+}
+
 async function rulesBrain(ctx: ToolContext, question: string, localHour: number | undefined, trace: TraceStep[]) {
   const toolOutputs: unknown[] = [];
-  const plan = await traced(trace, 'tool:get_member_plan', {}, () => getMemberPlan(ctx));
-  toolOutputs.push(plan);
+  const sources: string[] = [];
+  const use = async <T>(name: string, input: unknown, fn: () => Promise<T>) => {
+    const out = await traced(trace, `tool:${name}`, input, fn);
+    toolOutputs.push(out);
+    sources.push(name);
+    return out;
+  };
+
+  const plan = await use('get_member_plan', {}, () => getMemberPlan(ctx));
   if (!plan) {
-    return { answer: 'I could not find active coverage for you yet. If you just enrolled, coverage may still be processing.', sources: ['get_member_plan'], toolOutputs };
+    return { answer: 'I could not find active coverage for you yet. If you just enrolled, coverage may still be processing.', sources, toolOutputs };
   }
+
+  // 1. Who is sick?
+  const family = await use('get_family', {}, () => getFamily(ctx));
+  if (!family) return { answer: 'I could not find your member record.', sources, toolOutputs };
+  const patient = resolvePatient(question, family);
+
+  if (patient.type === 'ambiguous') {
+    const names = patient.candidates.map((c) => c.firstName);
+    return {
+      answer: `I see ${names.length} children on your plan: ${names.slice(0, -1).join(', ')} and ${names.at(-1)}. Who is sick? Reply with their name.`,
+      sources, toolOutputs,
+    };
+  }
+  const person = patient.type === 'self' || patient.type === 'dependent' ? patient.person : family.subscriber;
+  const prefix = patient.type === 'no_match'
+    ? `I don't see your ${patient.asked} on your plan, so these costs are for you. Add them as a dependent in the app to check their coverage.\n`
+    : '';
+
+  // 2. Are they covered?
+  if (!person.covered) {
+    return {
+      answer: `${person.firstName} is ${person.age}, so ${person.firstName} is no longer covered as a dependent on ${plan.planName}. ` +
+        'Children are covered until age 26. Please contact your HR team about other coverage options.',
+      sources, toolOutputs,
+    };
+  }
+
+  // 3. Where are they on the deductible?
+  const acc = await use('get_accumulators', { patientId: person.id }, () => getAccumulators(ctx, { patientId: person.id }));
+  const isDependent = patient.type === 'dependent';
+  const deductibleLine = acc
+    ? isDependent
+      ? `Your family has met $${acc.familyMet} of the $${acc.familyDeductible} family deductible, and ${person.firstName} has met $${acc.personMet} of $${acc.deductible}.`
+      : `You have met $${acc.personMet} of your $${acc.deductible} deductible (family: $${acc.familyMet} of $${acc.familyDeductible}).`
+    : '';
 
   const { kinds, planOnly } = pickKinds(question);
   if (planOnly) {
-    return { answer: `Your ${plan.planName} deductible is $${plan.benefits.deductible}.`, sources: ['get_member_plan'], toolOutputs };
+    return {
+      answer: `${prefix}Your ${plan.planName} deductible is $${plan.benefits.deductible} per person and $${plan.benefits.family_deductible} per family. ${deductibleLine}`.trim(),
+      sources, toolOutputs,
+    };
   }
 
+  // 4. What is open, in network, and what will it cost THIS person?
   const lateNight = localHour !== undefined && (localHour >= 21 || localHour < 7);
-  const providers = await traced(trace, 'tool:find_providers', { kinds, open24hOnly: lateNight }, () =>
-    findProviders(ctx, { kinds, open24hOnly: lateNight }),
-  );
-  toolOutputs.push(providers);
+  const providers = await use('find_providers', { kinds, open24hOnly: lateNight }, () => findProviders(ctx, { kinds, open24hOnly: lateNight }));
+  const estimates = await use('estimate_costs', { patientId: person.id, kinds: kinds.map((k) => KIND_TO_COPAY[k]) }, () =>
+    estimateCosts(ctx, { patientId: person.id, kinds: kinds.map((k) => KIND_TO_COPAY[k]) }));
 
-  return { answer: composeAnswer(plan, providers, kinds, lateNight), sources: ['get_member_plan', 'find_providers'], toolOutputs };
+  const header = isDependent ? `${person.firstName} is covered as a dependent on ${plan.planName}. ` : '';
+  const showDeductible = plan.benefits.copays_after_deductible ? deductibleLine : '';
+  const intro = `${prefix}${header}${showDeductible}`.trim();
+  const body = composeOptions(plan, providers, estimates, kinds, lateNight);
+  return { answer: intro ? `${intro}\n${body}` : body, sources, toolOutputs };
 }
 
-function composeAnswer(plan: MemberPlan, providers: Provider[], kinds: string[], lateNight: boolean): string {
+function costText(e: Estimate | undefined, copay: number | undefined): string {
+  if (!e) return copay !== undefined ? `, copay $${copay}` : '';
+  if (e.basis === 'copay') return `, copay $${e.copay}`;
+  if (e.basis === 'deductible') return `, you pay about $${e.youPay} (deductible not met yet; copay $${e.copay} after deductible)`;
+  return `, you pay about $${e.youPay} (this visit finishes the deductible; copay $${e.copay} after that)`;
+}
+
+function composeOptions(plan: MemberPlan, providers: Provider[], estimates: Estimate[], kinds: string[], lateNight: boolean): string {
   if (providers.length === 0) return `I could not find an in-network option for that on ${plan.planName}. Please call the number on your member card.`;
   const lines = [`Here are your in-network options on ${plan.planName}${lateNight ? ' that are open right now' : ''}:`];
   let n = 1;
   for (const kind of kinds) {
+    const key = KIND_TO_COPAY[kind];
     for (const p of providers.filter((x) => x.kind === kind)) {
-      const copay = plan.benefits.copays[KIND_TO_COPAY[kind]];
-      const note = plan.benefits.notes[KIND_TO_COPAY[kind]];
+      const note = plan.benefits.notes[key];
       lines.push(
         `${n++}. ${KIND_LABEL[kind]}: ${p.name}, ${p.phone}${p.open24h ? ', open 24 hours' : ''}` +
-          (copay !== undefined ? `, copay $${copay}` : '') + (note ? `. ${note}` : ''),
+          costText(estimates.find((e) => e.service === key), plan.benefits.copays[key]) + (note ? `. ${note}` : ''),
       );
     }
   }
@@ -146,19 +249,32 @@ function composeAnswer(plan: MemberPlan, providers: Provider[], kinds: string[],
 }
 
 // ---------------- Claude brain ----------------
+async function runTool(ctx: ToolContext, name: string, input: Record<string, unknown>): Promise<unknown> {
+  switch (name) {
+    case 'get_member_plan': return getMemberPlan(ctx);
+    case 'get_family': return getFamily(ctx);
+    case 'get_accumulators': return getAccumulators(ctx, input as { patientId: string });
+    case 'estimate_costs': return estimateCosts(ctx, input as { patientId: string; kinds: string[] });
+    case 'find_providers': return findProviders(ctx, input as { kinds: string[]; open24hOnly?: boolean });
+    default: return { error: `unknown tool ${name}` };
+  }
+}
+
 async function claudeBrain(ctx: ToolContext, question: string, localHour: number | undefined, trace: TraceStep[]) {
   const client = new Anthropic();
   const toolOutputs: unknown[] = [];
   const sources: string[] = [];
   const system =
     'You are a health benefits assistant. Answer ONLY using facts returned by tools. ' +
-    'Never guess a copay, phone number, or provider. If tools do not have it, say so. ' +
+    'Never guess a copay, cost, phone number, or provider. If tools do not have it, say so. ' +
+    'If the question is about a family member, call get_family and use that person\'s id as patientId. ' +
+    'If it is unclear which family member, ask. Use estimate_costs for what they will pay. ' +
     `The member's local hour is ${localHour ?? 'unknown'}; after 21 or before 7, prefer providers open 24 hours. ` +
-    'Keep answers short, numbered, and include copays and phone numbers.';
+    'Keep answers short, numbered, and include costs and phone numbers.';
 
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: question }];
 
-  for (let turn = 0; turn < 5; turn++) {
+  for (let turn = 0; turn < 6; turn++) {
     const t0 = performance.now();
     const res = await client.messages.create({
       model: process.env.ANTHROPIC_MODEL ?? 'claude-sonnet-5-5',
@@ -178,11 +294,7 @@ async function claudeBrain(ctx: ToolContext, question: string, localHour: number
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const block of res.content) {
       if (block.type !== 'tool_use') continue;
-      const out =
-        block.name === 'get_member_plan'
-          ? await traced(trace, 'tool:get_member_plan', {}, () => getMemberPlan(ctx))
-          : await traced(trace, 'tool:find_providers', block.input, () =>
-              findProviders(ctx, block.input as { kinds: string[]; open24hOnly?: boolean }));
+      const out = await traced(trace, `tool:${block.name}`, block.input, () => runTool(ctx, block.name, block.input as Record<string, unknown>));
       toolOutputs.push(out);
       sources.push(block.name);
       results.push({ type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) });

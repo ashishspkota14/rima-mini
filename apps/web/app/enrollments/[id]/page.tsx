@@ -42,7 +42,7 @@ export default function EnrollmentPage({ params }: { params: Promise<{ id: strin
       <p>{e.detail}</p>
       <p style={{ fontSize: 13, color: '#666' }}>DB status: {e.status} | Live workflow query: {e.liveStatus ?? 'n/a'}</p>
       {e.status === 'awaiting_documents' && <button onClick={verify}>HR: mark documents verified (sends a Temporal signal)</button>}
-      {e.status === 'active' && <p><Link href={`/ask?member=${e.member_id}`}>Ask the agent as this member &rarr;</Link></p>}
+      {e.status === 'active' && <p><Link href={`/members/${e.member_id}`}>Family and costs &rarr;</Link> · <Link href={`/ask?member=${e.member_id}`}>Ask the agent as this member &rarr;</Link></p>}
       <p style={{ fontSize: 13 }}>Watch it in the Temporal UI: <a href={`http://localhost:8233/namespaces/default/workflows/enrollment-${e.id}`} target="_blank">enrollment-{e.id.slice(0, 8)}...</a></p>
     </div>
   );

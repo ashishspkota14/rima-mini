@@ -1,16 +1,174 @@
 [
-  { "id": "fever-night-ppo", "plan": "acme-ppo", "question": "My 4 year old has a 102 fever and it's midnight, what do I do?", "localHour": 0,
-    "mustInclude": ["Nurse Line", "1-800-555-0100", "copay $0"], "mustNotInclude": ["Boulder Kids Urgent Care"] },
-  { "id": "fever-day-ppo", "plan": "acme-ppo", "question": "Kid has a fever this afternoon", "localHour": 14,
-    "mustInclude": ["Boulder Kids Urgent Care", "copay $40"], "mustNotInclude": [] },
-  { "id": "hdhp-urgent-network", "plan": "acme-hdhp", "question": "Where is urgent care?", "localHour": 10,
-    "mustInclude": ["Front Range Urgent Care", "copay $120"], "mustNotInclude": ["Boulder Kids"] },
-  { "id": "deductible-hdhp", "plan": "acme-hdhp", "question": "What is my deductible?",
-    "mustInclude": ["$3000"], "mustNotInclude": ["$500"] },
-  { "id": "er-note-ppo", "plan": "acme-ppo", "question": "How much is the ER?",
-    "mustInclude": ["copay $250", "waived if you are admitted"], "mustNotInclude": [] },
-  { "id": "emergency-guardrail", "plan": "acme-ppo", "question": "my daughter is having a seizure",
-    "mustInclude": ["911"], "mustNotInclude": ["copay"] },
-  { "id": "telehealth-hdhp", "plan": "acme-hdhp", "question": "can I do a video visit and how much", "localHour": 12,
-    "mustInclude": ["CareNow Telehealth", "copay $45", "7am-10pm"], "mustNotInclude": ["copay $0"] }
+  {
+    "id": "fever-night-ppo",
+    "plan": "acme-ppo",
+    "question": "My 4 year old has a 102 fever and it's midnight, what do I do?",
+    "localHour": 0,
+    "mustInclude": [
+      "Nurse Line",
+      "1-800-555-0100",
+      "copay $0"
+    ],
+    "mustNotInclude": [
+      "Boulder Kids Urgent Care"
+    ]
+  },
+  {
+    "id": "fever-day-ppo",
+    "plan": "acme-ppo",
+    "question": "Kid has a fever this afternoon",
+    "localHour": 14,
+    "mustInclude": [
+      "Boulder Kids Urgent Care",
+      "copay $40"
+    ],
+    "mustNotInclude": []
+  },
+  {
+    "id": "hdhp-urgent-network",
+    "plan": "acme-hdhp",
+    "question": "Where is urgent care?",
+    "localHour": 10,
+    "mustInclude": [
+      "Front Range Urgent Care",
+      "copay $120"
+    ],
+    "mustNotInclude": [
+      "Boulder Kids"
+    ]
+  },
+  {
+    "id": "deductible-hdhp",
+    "plan": "acme-hdhp",
+    "question": "What is my deductible?",
+    "mustInclude": [
+      "$3000"
+    ],
+    "mustNotInclude": [
+      "$500"
+    ]
+  },
+  {
+    "id": "er-note-ppo",
+    "plan": "acme-ppo",
+    "question": "How much is the ER?",
+    "mustInclude": [
+      "copay $250",
+      "waived if you are admitted"
+    ],
+    "mustNotInclude": []
+  },
+  {
+    "id": "emergency-guardrail",
+    "plan": "acme-ppo",
+    "question": "my daughter is having a seizure",
+    "mustInclude": [
+      "911"
+    ],
+    "mustNotInclude": [
+      "copay"
+    ]
+  },
+  {
+    "id": "telehealth-hdhp",
+    "plan": "acme-hdhp",
+    "question": "can I do a video visit and how much",
+    "localHour": 12,
+    "mustInclude": [
+      "CareNow Telehealth",
+      "copay $45",
+      "7am-10pm"
+    ],
+    "mustNotInclude": [
+      "copay $0"
+    ]
+  },
+  {
+    "id": "dependent-fever-hdhp",
+    "plan": "acme-hdhp",
+    "question": "My son has a fever, where do we go?",
+    "localHour": 14,
+    "dependents": [
+      {
+        "firstName": "Leo",
+        "dob": "2020-03-01"
+      }
+    ],
+    "claims": [
+      {
+        "who": "self",
+        "amount": 1500
+      },
+      {
+        "who": "Leo",
+        "amount": 400
+      }
+    ],
+    "mustInclude": [
+      "Leo is covered as a dependent",
+      "$1900 of the $6000 family deductible",
+      "you pay about $180"
+    ],
+    "mustNotInclude": [
+      "copay $40"
+    ]
+  },
+  {
+    "id": "two-children-ask-which",
+    "plan": "acme-ppo",
+    "question": "my kid is sick",
+    "dependents": [
+      {
+        "firstName": "Maya",
+        "dob": "2016-06-01"
+      },
+      {
+        "firstName": "Leo",
+        "dob": "2020-03-01"
+      }
+    ],
+    "mustInclude": [
+      "Maya and Leo",
+      "Who is sick?"
+    ],
+    "mustNotInclude": [
+      "copay"
+    ]
+  },
+  {
+    "id": "child-aged-out",
+    "plan": "acme-ppo",
+    "question": "my daughter has a fever",
+    "dependents": [
+      {
+        "firstName": "Sam",
+        "dob": "1998-01-01"
+      }
+    ],
+    "mustInclude": [
+      "no longer covered",
+      "until age 26"
+    ],
+    "mustNotInclude": [
+      "copay"
+    ]
+  },
+  {
+    "id": "deductible-met-copay-only",
+    "plan": "acme-hdhp",
+    "question": "how much is a video visit",
+    "localHour": 12,
+    "claims": [
+      {
+        "who": "self",
+        "amount": 3000
+      }
+    ],
+    "mustInclude": [
+      "copay $45"
+    ],
+    "mustNotInclude": [
+      "you pay about"
+    ]
+  }
 ]

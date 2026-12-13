@@ -4,15 +4,23 @@
 import { getPool } from '@rima/shared';
 import { readFileSync } from 'node:fs';
 import { askAgent } from '../src/agent/harness.js';
-import { memberWithCoverage } from '../test/helpers.js';
+import { addClaim, addDependent, memberWithCoverage } from '../test/helpers.js';
 
-interface Case { id: string; plan: string; question: string; localHour?: number; mustInclude: string[]; mustNotInclude: string[] }
+interface Case {
+  id: string; plan: string; question: string; localHour?: number;
+  dependents?: { firstName: string; dob: string; relationship?: 'child' | 'spouse' }[];
+  claims?: { who: string; amount: number }[];   // who: 'self' or a dependent's first name
+  mustInclude: string[]; mustNotInclude: string[];
+}
 const cases: Case[] = JSON.parse(readFileSync(new URL('./cases.json', import.meta.url), 'utf8'));
 
 let passed = 0;
 const latencies: number[] = [];
 for (const k of cases) {
   const memberId = await memberWithCoverage('acme-health', k.plan);
+  const ids: Record<string, string> = { self: memberId };
+  for (const d of k.dependents ?? []) ids[d.firstName] = await addDependent('acme-health', memberId, d.firstName, d.dob, d.relationship ?? 'child');
+  for (const cl of k.claims ?? []) await addClaim('acme-health', ids[cl.who], cl.amount);
   const t0 = performance.now();
   const r = await askAgent({ tenantId: 'acme-health', memberId }, k.question, { localHour: k.localHour });
   latencies.push(performance.now() - t0);
