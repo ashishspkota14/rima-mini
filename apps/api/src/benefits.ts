@@ -1,6 +1,6 @@
 // BENEFITS ENGINE: pure functions, no database, no AI.
-// Rima's posting: "Model benefits precisely enough that a member reading the app and an agent
-// answering a question reach the same correct answer." That only works if BOTH call this code.
+// Single source of truth for coverage and cost rules. The member app and the agent both call
+// this code, so a member reading the app and the agent answering a question always agree.
 import type { Benefits } from '@rima/shared';
 
 export const DEPENDENT_AGE_LIMIT = 26; // children are covered as dependents until they turn 26

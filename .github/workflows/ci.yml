@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rima        # superuser: used only to create the schema
+          POSTGRES_PASSWORD: rima
+          POSTGRES_DB: rima
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rima"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Environment
+        run: cp .env.example .env   # the app connects as app_user, never the superuser
+
+      - name: Database schema and seed (admin role)
+        run: psql postgres://rima:rima@localhost:5432/rima -v ON_ERROR_STOP=1 -f db/schema.sql -f db/seed.sql
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Tests (API, agent, SMS, benefits, workflow, activities)
+        run: npm test
+
+      - name: Agent evals
+        run: npm run evals
+
+      - name: Build web
+        run: npm run build -w @rima/web
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
